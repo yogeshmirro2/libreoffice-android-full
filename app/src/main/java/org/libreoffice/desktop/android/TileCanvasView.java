@@ -336,6 +336,12 @@ public class TileCanvasView extends View {
         setZoomLevel(zoom * factor);
     }
 
+    private void notifyZoom() {
+        if (canvasListener != null) {
+            canvasListener.onZoomChanged(zoom);
+        }
+    }
+
     public void scrollToTop() {
         panY = -12f;
         clampPan();
