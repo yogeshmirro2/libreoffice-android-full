@@ -1,0 +1,14 @@
+<resources>
+    <style name="Theme.LibreOfficeFull" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">#1565C0</item>
+        <item name="colorPrimaryDark">#0D47A1</item>
+        <item name="colorAccent">#1E88E5</item>
+        <item name="android:windowBackground">#F4F6F9</item>
+        <item name="android:statusBarColor">#0D47A1</item>
+    </style>
+
+    <style name="Theme.LibreOfficeFull.Fullscreen" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>
