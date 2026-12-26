@@ -5,8 +5,8 @@ on:
     branches: [ main ]
   workflow_dispatch:
     inputs:
-      engine_tag:
-        description: 'Release tag containing libreoffice-android-prebuilt-aarch64.tar.gz'
+      engine_branch:
+        description: 'Branch containing lo-engine-slim.tar.xz'
         required: false
         default: 'engine-v26.8'
       publish_release:
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - name: Checkout source
+      - name: Checkout app source
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -43,35 +43,19 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Download prebuilt LibreOffice 26.8 arm64-v8a engine
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Fetch & extract slim LibreOffice 26.8 arm64-v8a engine (59 MB)
         run: |
-          TAG="${{ github.event.inputs.engine_tag || 'engine-v26.8' }}"
-          mkdir -p /tmp/lo-download /tmp/lo-prebuilt
-          echo "Downloading engine release asset from tag: $TAG"
-          gh release download "$TAG" \
-            --repo "${{ github.repository }}" \
-            --pattern "libreoffice-android-prebuilt-aarch64.tar.gz" \
-            --dir /tmp/lo-download
-          ls -lh /tmp/lo-download/libreoffice-android-prebuilt-aarch64.tar.gz
-          tar -xzf /tmp/lo-download/libreoffice-android-prebuilt-aarch64.tar.gz -C /tmp/lo-prebuilt
-
-      - name: Stage native libraries (stripped arm64-v8a) and runtime assets
-        run: |
+          BRANCH="${{ github.event.inputs.engine_branch || 'engine-v26.8' }}"
           rm -rf app/src/main/jniLibs/arm64-v8a app/src/main/assets/program app/src/main/assets/share app/src/main/assets/unpack
-          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/assets
+          mkdir -p /tmp/lo-engine
 
-          # Extract the 14 stripped API-21 arm64-v8a .so libs directly from the verified prebuilt APK
-          APK_SRC="/tmp/lo-prebuilt/apk/LibreOfficeViewer-strippedUI-release-unsigned.apk"
-          mkdir -p /tmp/lo-apk-libs
-          unzip -q -o "$APK_SRC" 'lib/arm64-v8a/*.so' -d /tmp/lo-apk-libs
-          cp -v /tmp/lo-apk-libs/lib/arm64-v8a/*.so app/src/main/jniLibs/arm64-v8a/
+          echo "Fetching engine bundle from branch: $BRANCH"
+          git fetch --depth=1 origin "$BRANCH"
+          git show "FETCH_HEAD:lo-engine-slim.tar.xz" > /tmp/lo-engine/lo-engine-slim.tar.xz
+          ls -lh /tmp/lo-engine/lo-engine-slim.tar.xz
 
-          # Copy runtime assets (program/, share/ with images_colibre.zip + registries, unpack/ with fonts + rdbs)
-          cp -r /tmp/lo-prebuilt/assets/program app/src/main/assets/
-          cp -r /tmp/lo-prebuilt/assets/share app/src/main/assets/
-          cp -r /tmp/lo-prebuilt/assets/unpack app/src/main/assets/
+          tar -xJf /tmp/lo-engine/lo-engine-slim.tar.xz -C app/src/main/
+          rm -rf /tmp/lo-engine
 
           echo "=== VERIFY STAGED ENGINE ==="
           ls -lh app/src/main/jniLibs/arm64-v8a/
@@ -81,11 +65,7 @@ jobs:
           test -f app/src/main/assets/share/config/images_colibre.zip
           test -f app/src/main/assets/unpack/program/sofficerc
           test -f app/src/main/assets/templates/blank.odt
-          echo "=== CHECK APK ASSETS SIZE ==="
           du -sh app/src/main/jniLibs app/src/main/assets
-
-          # Free runner disk space before Gradle build
-          rm -rf /tmp/lo-download /tmp/lo-prebuilt /tmp/lo-apk-libs
 
       - name: Build release APK (Android 7.0+ / API 24, arm64-v8a)
         run: |
@@ -101,6 +81,7 @@ jobs:
           if [ -n "$AAPT" ]; then
             "$AAPT" dump badging "$APK_OUT" | head -n 25 || true
           fi
+          echo "=== APK ENGINE & TEMPLATE CHECK ==="
           unzip -l "$APK_OUT" | grep -E "lib/arm64-v8a/|images_colibre|blank\.odt" | head -n 25
 
       - name: Upload APK Artifact
