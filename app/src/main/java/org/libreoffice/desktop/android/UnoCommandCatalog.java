@@ -50,8 +50,8 @@ public final class UnoCommandCatalog {
         list.add(new Item("Font", "Subscript", ".uno:SubScript", "subscript", null));
         list.add(new Item("Font", "Grow Font", ".uno:Grow", "grow", null));
         list.add(new Item("Font", "Shrink Font", ".uno:Shrink", "shrink", null));
-        list.add(new Item("Font", "UPPERCASE", ".uno:ChangeCaseToUpper", "changeCaseToUpper", null));
-        list.add(new Item("Font", "lowercase", ".uno:ChangeCaseToLower", "changeCaseToLower", null));
+        list.add(new Item("Font", "UPPERCASE", ".uno:ChangeCaseToUpper", "changecasetoupper", null));
+        list.add(new Item("Font", "lowercase", ".uno:ChangeCaseToLower", "changecasetolower", null));
         list.add(new Item("Font", "Title Case", ".uno:ChangeCaseToTitleCase", "fontdialog", null));
         list.add(new Item("Font", "Shadow", ".uno:Shadowed", "shadowed", null));
         list.add(new Item("Font", "Outline", ".uno:OutlineFont", "outlinefont", null));
@@ -72,7 +72,7 @@ public final class UnoCommandCatalog {
         list.add(new Item("Paragraph", "Para Spacing +", ".uno:ParaspaceIncrease", "paraspaceincrease", null));
         list.add(new Item("Paragraph", "Para Spacing -", ".uno:ParaspaceDecrease", "paraspacedecrease", null));
         list.add(new Item("Paragraph", "Left-to-Right", ".uno:ParaLeftToRight", "paralefttoright", null));
-        list.add(new Item("Paragraph", "Right-to-Left", ".uno:ParaRightToLeft", "pararighttorleft", null));
+        list.add(new Item("Paragraph", "Right-to-Left", ".uno:ParaRightToLeft", "pararighttoleft", null));
         list.add(new Item("Paragraph", "Promote Level", ".uno:IncrementLevel", "incrementlevel", null));
         list.add(new Item("Paragraph", "Demote Level", ".uno:DecrementLevel", "decrementlevel", null));
 
@@ -130,11 +130,11 @@ public final class UnoCommandCatalog {
         list.add(new Item("Table", "Align Top", ".uno:CellVertTop", "aligntop", null));
         list.add(new Item("Table", "Align Middle", ".uno:CellVertCenter", "alignverticalcenter", null));
         list.add(new Item("Table", "Align Bottom", ".uno:CellVertBottom", "alignbottom", null));
-        list.add(new Item("Table", "Convert Text↔Table", ".uno:ConvertTableToText", "converttabletotext", null));
+        list.add(new Item("Table", "Convert Text↔Table", ".uno:ConvertTableToText", "bezierconvert", null));
 
         // Calc / Spreadsheet
-        list.add(new Item("Calc", "Insert Sheet", ".uno:Insert", "insertsheet", null));
-        list.add(new Item("Calc", "Delete Sheet", ".uno:Remove", "deletesheet", null));
+        list.add(new Item("Calc", "Insert Sheet", ".uno:Insert", "insertspreadsheet", null));
+        list.add(new Item("Calc", "Delete Sheet", ".uno:Remove", "remove", null));
         list.add(new Item("Calc", "Freeze Panes", ".uno:FreezePanes", "freezepanes", null));
         list.add(new Item("Calc", "Freeze First Row", ".uno:FreezePanesFirstRow", "freezepanesfirstrow", null));
         list.add(new Item("Calc", "Freeze First Col", ".uno:FreezePanesFirstColumn", "freezepanesfirstcolumn", null));
@@ -165,16 +165,16 @@ public final class UnoCommandCatalog {
         list.add(new Item("Slides", "Duplicate Slide", ".uno:DuplicatePage", "duplicateslide", null));
         list.add(new Item("Slides", "Delete Slide", ".uno:DeletePage", "deleteslide", null));
         list.add(new Item("Slides", "Hide/Show Slide", ".uno:HideSlide", "hideslide", null));
-        list.add(new Item("Slides", "Move Slide First", ".uno:MovePageFirst", "firstpage", null));
-        list.add(new Item("Slides", "Move Slide Last", ".uno:MovePageLast", "lastpage", null));
+        list.add(new Item("Slides", "Move Slide First", ".uno:MovePageFirst", "movepagefirst", null));
+        list.add(new Item("Slides", "Move Slide Last", ".uno:MovePageLast", "movepagelast", null));
         list.add(new Item("Slides", "Bring to Front", ".uno:BringToFront", "bringtofront", null));
         list.add(new Item("Slides", "Send to Back", ".uno:SendToBack", "sendtoback", null));
         list.add(new Item("Slides", "Group Shapes", ".uno:FormatGroup", "group", null));
         list.add(new Item("Slides", "Ungroup Shapes", ".uno:FormatUngroup", "ungroup", null));
         list.add(new Item("Slides", "Rotate Left", ".uno:RotateLeft", "rotateleft", null));
         list.add(new Item("Slides", "Rotate Right", ".uno:RotateRight", "rotateright", null));
-        list.add(new Item("Slides", "Flip Horizontal", ".uno:FlipHorizontal", "fliphorizontal", null));
-        list.add(new Item("Slides", "Flip Vertical", ".uno:FlipVertical", "flipvertical", null));
+        list.add(new Item("Slides", "Flip Horizontal", ".uno:FlipHorizontal", "mirror", null));
+        list.add(new Item("Slides", "Flip Vertical", ".uno:FlipVertical", "mirrorvert", null));
 
         // Review
         list.add(new Item("Review", "Track Changes", ".uno:TrackChanges", "trackchanges", null));
@@ -195,7 +195,7 @@ public final class UnoCommandCatalog {
         // View
         list.add(new Item("View", "Formatting Marks", ".uno:ControlCodes", "controlcodes", null));
         list.add(new Item("View", "Show Ruler", ".uno:Ruler", "ruler", null));
-        list.add(new Item("View", "Text Boundaries", ".uno:ViewBounds", "viewbounds", null));
+        list.add(new Item("View", "Text Boundaries", ".uno:ViewBounds", "togglesheetgrid", null));
         list.add(new Item("View", "Field Shading", ".uno:Marks", "marks", null));
         list.add(new Item("View", "Normal / Web View", ".uno:BrowseView", "browseview", null));
         list.add(new Item("View", "Print Layout", ".uno:PrintLayout", "printlayout", null));

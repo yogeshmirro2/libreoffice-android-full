@@ -35,8 +35,17 @@ public final class LOEngine {
         void onDocumentClosed();
     }
 
+    private static final Object OFFICE_LOCK = new Object();
+    private static Office sharedOffice;
+    private static boolean engineInitialized = false;
+    private static volatile Listener activeOfficeListener;
+
+    private volatile Thread workerThread;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "LOKitWorker");
+        Thread t = new Thread(() -> {
+            workerThread = Thread.currentThread();
+            r.run();
+        }, "LOKitWorker");
         t.setPriority(Thread.NORM_PRIORITY + 1);
         return t;
     });
@@ -44,13 +53,13 @@ public final class LOEngine {
 
     private Office office;
     private Document document;
-    private Listener listener;
+    private volatile Listener listener;
     private String currentPath;
-    private boolean initialized = false;
-    private boolean closed = false;
+    private volatile boolean closed = false;
 
     public void setListener(Listener listener) {
         this.listener = listener;
+        activeOfficeListener = listener;
     }
 
     public boolean isReady() {
@@ -60,87 +69,130 @@ public final class LOEngine {
     public void initAndLoad(final Activity activity, final String filePath, final String optionalPassword) {
         worker.execute(() -> {
             try {
-                if (!initialized) {
-                    AssetUnpacker.ensureUnpacked(activity.getApplicationContext());
-                    LibreOfficeKit.initializeLibrary();
-                    LibreOfficeKit.putenv("SAL_LOK_OPTIONS=compact_fonts");
-                    LibreOfficeKit.putenv("SAL_LOG=+WARN");
-                    LibreOfficeKit.init(activity);
-                    initialized = true;
+                if (closed) return;
+                activeOfficeListener = this.listener;
+
+                if (filePath == null || filePath.trim().isEmpty()) {
+                    notifyLoadFailed("Invalid document path (empty).");
+                    return;
+                }
+                File f = new File(filePath);
+                if (!f.exists() || !f.canRead()) {
+                    notifyLoadFailed("Cannot read file:\n" + filePath
+                            + "\nExists=" + f.exists() + ", Readable=" + f.canRead()
+                            + ", Size=" + f.length());
+                    return;
                 }
 
-                if (office == null) {
-                    ByteBuffer handle = LibreOfficeKit.getLibreOfficeKitHandle();
-                    if (handle == null) {
-                        notifyLoadFailed("LibreOfficeKit returned a null engine handle.");
-                        return;
-                    }
-                    office = new Office(handle);
-                    office.setOptionalFeatures(
-                            Document.LOK_FEATURE_DOCUMENT_PASSWORD
-                                    | Document.LOK_FEATURE_DOCUMENT_PASSWORD_TO_MODIFY
-                    );
-                    office.setMessageCallback((signal, payload) -> {
-                        if (signal == Document.CALLBACK_DOCUMENT_PASSWORD
-                                || signal == Document.CALLBACK_DOCUMENT_PASSWORD_TO_MODIFY) {
-                            boolean forModify = (signal == Document.CALLBACK_DOCUMENT_PASSWORD_TO_MODIFY);
-                            mainHandler.post(() -> {
-                                if (listener != null) listener.onPasswordRequired(payload, forModify);
-                            });
-                        } else {
-                            mainHandler.post(() -> {
-                                if (listener != null) listener.onCallback(signal, payload);
-                            });
+                synchronized (OFFICE_LOCK) {
+                    if (!engineInitialized || !LibreOfficeKit.isInitialized()) {
+                        CrashLogger.log("ENGINE", "Step 1/6: Unpacking runtime assets...");
+                        boolean unpacked = AssetUnpacker.ensureUnpacked(activity.getApplicationContext());
+                        if (!unpacked) {
+                            notifyLoadFailed("Failed to unpack LibreOffice runtime assets.\n"
+                                    + "Check free internal storage (need ~100 MB) and try again.");
+                            return;
                         }
-                    });
+
+                        CrashLogger.log("ENGINE", "Step 2/6: Loading native libraries...");
+                        LibreOfficeKit.initializeLibrary();
+                        try {
+                            LibreOfficeKit.putenv("SAL_LOK_OPTIONS=compact_fonts");
+                            LibreOfficeKit.putenv("SAL_LOG=+WARN");
+                        } catch (Throwable envErr) {
+                            CrashLogger.error("ENGINE", "putenv warning", envErr);
+                        }
+
+                        CrashLogger.log("ENGINE", "Step 3/6: Initializing LibreOfficeKit...");
+                        LibreOfficeKit.init(activity);
+                        if (!LibreOfficeKit.isInitialized()) {
+                            notifyLoadFailed("LibreOfficeKit.initializeNative() returned false.\n"
+                                    + "Check Diagnostics & Logs for details.");
+                            return;
+                        }
+                        engineInitialized = true;
+                    }
+
+                    if (sharedOffice == null) {
+                        CrashLogger.log("ENGINE", "Step 4/6: Acquiring LibreOfficeKit handle...");
+                        ByteBuffer handle = LibreOfficeKit.getLibreOfficeKitHandle();
+                        if (handle == null) {
+                            notifyLoadFailed("LibreOfficeKit returned a null engine handle.");
+                            return;
+                        }
+                        sharedOffice = new Office(handle);
+                        sharedOffice.setOptionalFeatures(
+                                Document.LOK_FEATURE_DOCUMENT_PASSWORD
+                                        | Document.LOK_FEATURE_DOCUMENT_PASSWORD_TO_MODIFY
+                        );
+                        sharedOffice.setMessageCallback((signal, payload) -> {
+                            final Listener cbListener = activeOfficeListener;
+                            if (cbListener == null) return;
+                            if (signal == Document.CALLBACK_DOCUMENT_PASSWORD
+                                    || signal == Document.CALLBACK_DOCUMENT_PASSWORD_TO_MODIFY) {
+                                boolean forModify = (signal == Document.CALLBACK_DOCUMENT_PASSWORD_TO_MODIFY);
+                                mainHandler.post(() -> cbListener.onPasswordRequired(payload, forModify));
+                            } else {
+                                mainHandler.post(() -> cbListener.onCallback(signal, payload));
+                            }
+                        });
+                    }
+                    office = sharedOffice;
                 }
 
                 if (document != null) {
+                    try { document.setMessageCallback(null); } catch (Throwable ignored) {}
                     try { document.destroy(); } catch (Throwable ignored) {}
                     document = null;
                 }
 
-                currentPath = filePath;
-                File f = new File(filePath);
-                String encodedUrl = new File(f.getParent(), Uri.encode(f.getName())).getPath();
+                currentPath = f.getAbsolutePath();
+                String fileUrl = f.toURI().toASCIIString();
+
+                CrashLogger.log("ENGINE", "Step 5/6: Loading document: " + currentPath + " (" + f.length() + " bytes)");
                 if (optionalPassword != null) {
-                    office.setDocumentPassword(encodedUrl, optionalPassword);
+                    office.setDocumentPassword(currentPath, optionalPassword);
                 }
 
-                CrashLogger.log("ENGINE", "Loading document: " + filePath);
-                document = office.documentLoad(encodedUrl);
+                document = office.documentLoad(currentPath);
+                String firstErr = document == null ? office.getError() : "";
                 if (document == null) {
-                    String err = office.getError();
-                    CrashLogger.log("ENGINE", "documentLoad returned null: " + err);
-                    // Retry once with raw path if encoding differed
-                    if (!encodedUrl.equals(filePath)) {
-                        if (optionalPassword != null) {
-                            office.setDocumentPassword(filePath, optionalPassword);
-                        }
-                        document = office.documentLoad(filePath);
+                    CrashLogger.log("ENGINE", "documentLoad(path) returned null: " + firstErr + "; retrying with URI: " + fileUrl);
+                    if (optionalPassword != null) {
+                        office.setDocumentPassword(fileUrl, optionalPassword);
                     }
-                    if (document == null) {
-                        notifyLoadFailed(err != null && !err.isEmpty() ? err : "Could not open document.");
-                        return;
+                    document = office.documentLoad(fileUrl);
+                }
+                if (document == null) {
+                    String err2 = office.getError();
+                    String combined = (err2 != null && !err2.isEmpty()) ? err2 : firstErr;
+                    if (combined == null || combined.isEmpty()) {
+                        combined = "Could not open document. File may be corrupted, password-protected, or unsupported.";
                     }
+                    notifyLoadFailed(combined);
+                    return;
                 }
 
+                final Listener docListener = this.listener;
                 document.setMessageCallback((signal, payload) -> mainHandler.post(() -> {
-                    if (listener != null) listener.onCallback(signal, payload);
+                    Listener l = this.listener != null ? this.listener : docListener;
+                    if (l != null && !closed) l.onCallback(signal, payload);
                 }));
+
+                CrashLogger.log("ENGINE", "Step 6/6: initializeForRendering()...");
                 document.initializeForRendering();
 
                 final int docType = document.getDocumentType();
                 final long width = Math.max(1000L, document.getDocumentWidth());
                 final long height = Math.max(1000L, document.getDocumentHeight());
                 final int parts = Math.max(1, document.getParts());
-                final int currentPart = document.getPart();
+                final int currentPart = Math.max(0, document.getPart());
 
                 CrashLogger.log("ENGINE", "Loaded OK: type=" + docType
-                        + " size=" + width + "x" + height + "tw parts=" + parts);
+                        + " size=" + width + "x" + height + "tw parts=" + parts + " currentPart=" + currentPart);
 
                 mainHandler.post(() -> {
-                    if (listener != null) {
+                    if (listener != null && !closed) {
                         listener.onDocumentLoaded(docType, width, height, parts, currentPart);
                     }
                 });
@@ -321,6 +373,9 @@ public final class LOEngine {
     public void closeDocument() {
         if (closed) return;
         closed = true;
+        if (activeOfficeListener == this.listener) {
+            activeOfficeListener = null;
+        }
         worker.execute(() -> {
             try {
                 if (document != null) {
@@ -341,10 +396,20 @@ public final class LOEngine {
 
     private <T> T runSync(Callable<T> task, long timeoutMs) {
         if (closed) return null;
+        // Avoid single-thread self-deadlock if called from inside a worker task
+        if (Thread.currentThread() == workerThread) {
+            try {
+                return task.call();
+            } catch (Throwable t) {
+                CrashLogger.error("ENGINE", "Inline runSync error", t);
+                return null;
+            }
+        }
         try {
             Future<T> f = worker.submit(task);
             return f.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (Throwable t) {
+            CrashLogger.error("ENGINE", "runSync error/timeout (" + timeoutMs + "ms)", t);
             return null;
         }
     }

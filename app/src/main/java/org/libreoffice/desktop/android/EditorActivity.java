@@ -295,21 +295,37 @@ public class EditorActivity extends AppCompatActivity implements LOEngine.Listen
             try {
                 if (workingFile == null) {
                     if ("file".equals(sourceUri.getScheme()) && sourceUri.getPath() != null) {
-                        workingFile = new File(sourceUri.getPath());
+                        File src = new File(sourceUri.getPath());
+                        if (!src.canRead()) {
+                            throw new SecurityException("Cannot read file (permission denied?): " + src.getAbsolutePath());
+                        }
+                        workingFile = src;
                     } else {
                         workingFile = FileHelper.copyUriToCache(EditorActivity.this, sourceUri, targetExt);
                     }
                 }
                 engine.initAndLoad(EditorActivity.this, workingFile.getAbsolutePath(), password);
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 CrashLogger.error("EDITOR", "Failed preparing document", e);
+                final String msg = e.getClass().getSimpleName() + ": " + e.getMessage();
                 mainHandler.post(() -> {
                     loadingBar.setVisibility(View.GONE);
-                    tvStatus.setText("Error: " + e.getMessage());
+                    tvStatus.setText("Error: " + msg);
+                    if (isFinishing() || isDestroyed()) return;
                     new AlertDialog.Builder(EditorActivity.this)
                             .setTitle("Failed to Open")
-                            .setMessage(e.getMessage())
-                            .setPositiveButton("OK", (d, w) -> finish())
+                            .setMessage(msg + "\n\nFile: " + displayName)
+                            .setPositiveButton("Logs", (d, w) -> {
+                                startActivity(new Intent(EditorActivity.this, DiagnosticsActivity.class));
+                                finish();
+                            })
+                            .setNeutralButton("Copy", (d, w) -> {
+                                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("LO Error", msg));
+                                Toast.makeText(EditorActivity.this, "Error copied", Toast.LENGTH_SHORT).show();
+                                finish();
+                            })
+                            .setNegativeButton("Close", (d, w) -> finish())
                             .show();
                 });
             }
@@ -319,6 +335,7 @@ public class EditorActivity extends AppCompatActivity implements LOEngine.Listen
     // --- LOEngine.Listener ---
     @Override
     public void onDocumentLoaded(int docType, long widthTwips, long heightTwips, int parts, int currentPart) {
+        if (isFinishing() || isDestroyed()) return;
         this.docType = docType;
         this.partCount = parts;
         this.currentPart = currentPart;
@@ -339,11 +356,19 @@ public class EditorActivity extends AppCompatActivity implements LOEngine.Listen
     public void onDocumentLoadFailed(String error) {
         loadingBar.setVisibility(View.GONE);
         tvStatus.setText("Load failed");
+        if (isFinishing() || isDestroyed()) return;
+        final String safeErr = (error == null || error.isEmpty()) ? "Unknown error opening document." : error;
         new AlertDialog.Builder(this)
                 .setTitle("Cannot Open Document")
-                .setMessage(error + "\n\nCheck Diagnostics & Logs for details.")
+                .setMessage(safeErr + "\n\nCheck Diagnostics & Logs for details.")
                 .setPositiveButton("Logs", (d, w) -> {
                     startActivity(new Intent(this, DiagnosticsActivity.class));
+                    finish();
+                })
+                .setNeutralButton("Copy", (d, w) -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("LO Error", safeErr));
+                    Toast.makeText(this, "Error copied", Toast.LENGTH_SHORT).show();
                     finish();
                 })
                 .setNegativeButton("Close", (d, w) -> finish())
@@ -352,6 +377,7 @@ public class EditorActivity extends AppCompatActivity implements LOEngine.Listen
 
     @Override
     public void onPasswordRequired(String url, boolean forModify) {
+        if (isFinishing() || isDestroyed()) return;
         pendingPasswordUrl = url;
         loadingBar.setVisibility(View.GONE);
         EditText et = new EditText(this);
@@ -543,8 +569,8 @@ public class EditorActivity extends AppCompatActivity implements LOEngine.Listen
                 break;
 
             case "Calc":
-                addBtn("insertsheet", "+Sheet", () -> { uno(".uno:Insert"); mainHandler.postDelayed(this::refreshPartsBar, 500); });
-                addBtn("deletesheet", "-Sheet", () -> { uno(".uno:Remove"); mainHandler.postDelayed(this::refreshPartsBar, 500); });
+                addBtn("insertspreadsheet", "+Sheet", () -> { uno(".uno:Insert"); mainHandler.postDelayed(this::refreshPartsBar, 500); });
+                addBtn("remove", "-Sheet", () -> { uno(".uno:Remove"); mainHandler.postDelayed(this::refreshPartsBar, 500); });
                 addBtn("insertrowsafter", "+Row", () -> uno(".uno:InsertRowsAfter"));
                 addBtn("insertcolumnsafter", "+Col", () -> uno(".uno:InsertColumnsAfter"));
                 addBtn("deleterows", "-Row", () -> uno(".uno:DeleteRows"));
@@ -596,7 +622,7 @@ public class EditorActivity extends AppCompatActivity implements LOEngine.Listen
                 addBtn("paraspaceincrease", "Para +", () -> uno(".uno:ParaspaceIncrease"));
                 addBtn("paraspacedecrease", "Para -", () -> uno(".uno:ParaspaceDecrease"));
                 addBtn("paralefttoright", "LTR", () -> uno(".uno:ParaLeftToRight"));
-                addBtn("pararighttorleft", "RTL", () -> uno(".uno:ParaRightToLeft"));
+                addBtn("pararighttoleft", "RTL", () -> uno(".uno:ParaRightToLeft"));
                 addBtn("ruler", "Ruler", () -> uno(".uno:Ruler"));
                 addBtn("controlcodes", "Marks", () -> uno(".uno:ControlCodes"));
                 addBtn("printlayout", "Print View", () -> uno(".uno:PrintLayout"));
@@ -646,7 +672,7 @@ public class EditorActivity extends AppCompatActivity implements LOEngine.Listen
                 addBtn("zoom100percent", "100%", () -> canvasView.setZoomLevel(1.0f));
                 addBtn("controlcodes", "Marks", () -> uno(".uno:ControlCodes"));
                 addBtn("ruler", "Ruler", () -> uno(".uno:Ruler"));
-                addBtn("viewbounds", "Bounds", () -> uno(".uno:ViewBounds"));
+                addBtn("togglesheetgrid", "Bounds", () -> uno(".uno:ViewBounds"));
                 addBtn("editdoc", isEditable ? "Read Only" : "Edit Mode", () -> {
                     isEditable = !isEditable;
                     canvasView.setEditable(isEditable);
@@ -1291,6 +1317,9 @@ public class EditorActivity extends AppCompatActivity implements LOEngine.Listen
                     engine.setPart(idx);
                     Thread.sleep(60);
                     long[] sz = engine.getDocumentSizeSync();
+                    if (sz == null || sz.length < 2 || sz[0] <= 0 || sz[1] <= 0) {
+                        sz = new long[]{12240, 15840};
+                    }
                     int w = 1280;
                     int h = Math.max(100, (int) (w * (sz[1] / (float) sz[0])));
                     ByteBuffer buf = engine.paintTile(w, h, 0, 0, (int) sz[0], (int) sz[1]);
