@@ -1,7 +1,9 @@
 package org.libreoffice.desktop.android;
 
 import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
+import android.os.Process;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -17,13 +19,17 @@ import java.util.Locale;
 public final class CrashLogger {
     private static final String TAG = "LOFullLog";
     private static final long MAX_LOG_BYTES = 512 * 1024;
+    private static final int MAX_CRASH_LOG_TAIL_CHARS = 8000;
     private static File logFile;
     private static File logDir;
+    private static Context appContext;
+    private static volatile boolean handlingCrash = false;
 
     private CrashLogger() {}
 
     public static synchronized void install(Context context) {
-        logDir = new File(context.getFilesDir(), "logs");
+        appContext = context.getApplicationContext();
+        logDir = new File(appContext.getFilesDir(), "logs");
         if (!logDir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             logDir.mkdirs();
@@ -36,17 +42,52 @@ public final class CrashLogger {
 
         final Thread.UncaughtExceptionHandler defaultHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
-            StringWriter sw = new StringWriter();
-            throwable.printStackTrace(new PrintWriter(sw));
-            String entry = "=== UNCAUGHT EXCEPTION ===\n"
-                    + "Device: " + Build.MANUFACTURER + " " + Build.MODEL
-                    + " (Android " + Build.VERSION.RELEASE + ", API " + Build.VERSION.SDK_INT + ")\n"
-                    + "Thread: " + thread.getName() + "\n"
-                    + sw + "\n";
-            log("CRASH", entry);
-            if (defaultHandler != null) {
-                defaultHandler.uncaughtException(thread, throwable);
+            if (handlingCrash) {
+                if (defaultHandler != null) {
+                    defaultHandler.uncaughtException(thread, throwable);
+                }
+                return;
             }
+            handlingCrash = true;
+            try {
+                StringWriter sw = new StringWriter();
+                throwable.printStackTrace(new PrintWriter(sw));
+                String trace = sw.toString();
+                String summary = throwable.getClass().getSimpleName()
+                        + (throwable.getMessage() != null && !throwable.getMessage().isEmpty()
+                        ? ": " + throwable.getMessage() : "")
+                        + "\nThread: " + thread.getName();
+                String entry = "=== UNCAUGHT EXCEPTION ===\n"
+                        + "Device: " + Build.MANUFACTURER + " " + Build.MODEL
+                        + " (Android " + Build.VERSION.RELEASE + ", API " + Build.VERSION.SDK_INT + ")\n"
+                        + "Thread: " + thread.getName() + "\n"
+                        + trace + "\n";
+                log("CRASH", entry);
+
+                String recentLog = readTail(MAX_CRASH_LOG_TAIL_CHARS);
+                String details = trace + "\n--- Recent Session Log ---\n" + recentLog;
+
+                if (appContext != null) {
+                    Intent i = new Intent(appContext, CrashActivity.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    i.putExtra(CrashActivity.EXTRA_ERROR_TITLE, "App Crash Detected");
+                    i.putExtra(CrashActivity.EXTRA_ERROR_SUMMARY, summary);
+                    i.putExtra(CrashActivity.EXTRA_ERROR_DETAILS, details);
+                    appContext.startActivity(i);
+                }
+            } catch (Throwable inner) {
+                Log.e(TAG, "Failed launching CrashActivity", inner);
+                if (defaultHandler != null) {
+                    defaultHandler.uncaughtException(thread, throwable);
+                }
+                return;
+            }
+            try {
+                Thread.sleep(300L);
+            } catch (InterruptedException ignored) {
+            }
+            Process.killProcess(Process.myPid());
+            System.exit(10);
         });
     }
 
@@ -89,6 +130,14 @@ public final class CrashLogger {
             return "Failed to read logs: " + e.getMessage();
         }
         return sb.length() == 0 ? "(Log is empty.)" : sb.toString();
+    }
+
+    public static synchronized String readTail(int maxChars) {
+        String all = readAll();
+        if (all.length() <= maxChars) {
+            return all;
+        }
+        return "...(truncated)...\n" + all.substring(all.length() - maxChars);
     }
 
     public static synchronized void clear() {

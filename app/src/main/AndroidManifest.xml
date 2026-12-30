@@ -86,6 +86,13 @@
             android:exported="false"
             android:label="@string/diagnostics_title" />
 
+        <activity
+            android:name=".CrashActivity"
+            android:exported="false"
+            android:label="Error Report"
+            android:process=":crash"
+            android:theme="@style/Theme.LibreOfficeFull" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

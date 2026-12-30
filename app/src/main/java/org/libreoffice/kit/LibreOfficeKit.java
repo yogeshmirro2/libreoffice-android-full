@@ -44,4 +44,8 @@ public final class LibreOfficeKit {
         Log.i(LOGTAG, "initializeNative returned " + ok);
         initializeDone = ok;
     }
+
+    public static boolean isInitialized() {
+        return initializeDone;
+    }
 }

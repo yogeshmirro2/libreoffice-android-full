@@ -92,7 +92,7 @@ public class HomeActivity extends AppCompatActivity {
         LinearLayout row1 = findViewById(R.id.create_row_1);
         LinearLayout row2 = findViewById(R.id.create_row_2);
         addCreateCard(row1, "Writer", "ODT / DOCX", "odt", 0xFF1E5AA8, "adddirect");
-        addCreateCard(row1, "Calc", "ODS / XLSX", "ods", 0xFF1E7E34, "insertsheet");
+        addCreateCard(row1, "Calc", "ODS / XLSX", "ods", 0xFF1E7E34, "insertspreadsheet");
         addCreateCard(row1, "Impress", "ODP / PPTX", "odp", 0xFFD9531E, "insertslide");
         addCreateCard(row2, "Draw", "ODG Vector", "odg", 0xFFC59B00, "basicshapes.diamond");
         addCreateCard(row2, "Math", "ODF Formula", "odf", 0xFF6B4C9A, "insertmath");

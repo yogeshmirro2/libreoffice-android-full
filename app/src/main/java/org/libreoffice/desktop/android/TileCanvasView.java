@@ -522,11 +522,22 @@ public class TileCanvasView extends View {
                             if (version != tileVersion) return;
                             ByteBuffer buf = engine.paintTile(TILE_PX, TILE_PX, twX, twY, twSize, twSize);
                             if (buf == null || version != tileVersion) return;
-                            Bitmap tile = Bitmap.createBitmap(TILE_PX, TILE_PX, Bitmap.Config.ARGB_8888);
                             buf.rewind();
+                            int expected = TILE_PX * TILE_PX * 4;
+                            if (buf.remaining() < expected) {
+                                CrashLogger.log("TILE", "Short tile buffer: " + buf.remaining() + " < " + expected);
+                                return;
+                            }
+                            Bitmap tile = Bitmap.createBitmap(TILE_PX, TILE_PX, Bitmap.Config.ARGB_8888);
                             tile.copyPixelsFromBuffer(buf);
                             tileCache.put(key, tile);
                             uiHandler.post(TileCanvasView.this::invalidate);
+                        } catch (OutOfMemoryError oom) {
+                            CrashLogger.error("TILE", "OOM rendering tile; trimming cache", oom);
+                            tileCache.trimToSize(Math.max(0, tileCache.size() / 2));
+                            System.gc();
+                        } catch (Throwable t) {
+                            CrashLogger.error("TILE", "Tile render error", t);
                         } finally {
                             pendingTiles.remove(key);
                         }
